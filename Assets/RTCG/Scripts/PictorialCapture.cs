@@ -10,7 +10,7 @@ namespace RTCG
     /// Saves full-resolution screenshots for the pictorial into &lt;project&gt;/Pictorial/.
     ///   P        = clean shot (HUD hidden)
     ///   Shift+P  = shot with the HUD (shows the numbers / settings)
-    /// Shots are at least 1920 px wide (super-sampled if the Game view is smaller).
+    /// Shots are taken at the Game view resolution (set it to 1920x1080 for full-HD shots).
     /// </summary>
     public class PictorialCapture : MonoBehaviour
     {
@@ -37,8 +37,9 @@ namespace RTCG
             RTCGHud.Visible = withHud;
             yield return null;                       // let a frame render with the HUD state applied
             yield return new WaitForEndOfFrame();
-            int superSize = Mathf.Clamp(Mathf.CeilToInt(1920f / Mathf.Max(1, Screen.width)), 1, 4);
-            var tex = ScreenCapture.CaptureScreenshotAsTexture(superSize);
+            // Native resolution only: HDRP renders super-sampled captures without exposure history,
+            // which over-exposes scenes using automatic exposure. Set the Game view to 1920x1080 instead.
+            var tex = ScreenCapture.CaptureScreenshotAsTexture(1);
             Directory.CreateDirectory(Folder);
             string scene = SceneManager.GetActiveScene().name;
             string name = $"{scene}_{(label ?? (withHud ? "hud" : "clean"))}_{System.DateTime.Now:HHmmss}.png";
