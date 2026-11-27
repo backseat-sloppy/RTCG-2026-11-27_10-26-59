@@ -60,13 +60,15 @@
         "*.asset": "yaml",
         "*.meta": "yaml",
         "*.prefab": "yaml",
-        "*.unity": "yaml",
+        "*.unity": "yaml"
     },
     "explorer.fileNesting.enabled": true,
     "explorer.fileNesting.patterns": {
         "*.sln": "*.csproj",
         "*.slnx": "*.csproj"
     },
-    "dotnet.defaultSolution": "RTCG.slnx",
-    "dotnet.enableWorkspaceBasedDevelopment": false
+    "<<<<<<<Updatedupstreamdotnet.defaultSolution": "RTCG.slnx",
+    "=======dotnet.defaultSolution": "RTCG-2026-11-27_10-26-59.slnx",
+    ">>>>>>>Stashedchangesdotnet.enableWorkspaceBasedDevelopment": false,
+    "dotnet.defaultSolution": "RTCG-2026-11-27_10-26-59.slnx"
 }
