@@ -7,8 +7,8 @@ Material:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_Name: Code_Dissolve
-  m_Shader: {fileID: 4800000, guid: b0e35f8797ebe1243a90ba6b0934f1af, type: 3}
+  m_Name: Comic_CelOutline
+  m_Shader: {fileID: 4800000, guid: 1594be8af2267e743a5e8b88a1fc7a30, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
@@ -29,13 +29,27 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _DissolveAmount: 0.35
-    - _GlowFalloff: 0.05
-    - _GlowRange: 0.05
-    - _NoiseScale: 28
+    - _AnchorDots: 1
+    - _DotAngle: 45
+    - _DotDensity: 70
+    - _Gloss: 40
+    - _GlossStep: 0.45
+    - _Halftone: 0
+    - _InkTint: 0
+    - _LightStep: 0.35
+    - _OutlineWidth: 0.45
+    - _Posterize: 4
+    - _ReferenceDistance: 4
+    - _RemapMax: 0.9
+    - _RemapMin: 0.1
+    - _Saturation: 1.3
+    - _ShadowLift: 0
+    - _WorldDots: 0
     m_Colors:
-    - _GlowColor: {r: 6, g: 2, b: 0.4, a: 1}
-    - _LightDir: {r: 0.4, g: 0.8, b: -0.5, a: 0}
-    - _Tint: {r: 1, g: 1, b: 1, a: 1}
+    - _AmbientLight: {r: 0, g: 0.05, b: 0.12, a: 1}
+    - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
+    - _InkColor: {r: 0.45, g: 0.36, b: 0.55, a: 1}
+    - _OutlineColor: {r: 0.049999982, g: 0.03, b: 0.06999998, a: 1}
+    - _SpecularColor: {r: 1, g: 0.97, b: 0.9, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

@@ -15,8 +15,8 @@ EditorBuildSettings:
     path: Assets/RTCG/Scenes/03_ShaderGraph_08Oct.unity
     guid: 4242d5c62fb28a74785282c0498d00ff
   - enabled: 1
-    path: Assets/RTCG/Scenes/04_CodeShaders_15Oct.unity
-    guid: 2f77f9f7b786842429f7b3d1713021fe
+    path: Assets/RTCG/Scenes/04_ComicShaders_15Oct.unity
+    guid: ffb03c09cf01ae649bdea0432cbb3f67
   - enabled: 1
     path: Assets/RTCG/Scenes/05_Optimization_29Oct.unity
     guid: 05dbc64c84bba184fb9e4e1764f77358
