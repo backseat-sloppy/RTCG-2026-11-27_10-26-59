@@ -1,0 +1,26 @@
+{
+  "vertices (as exported, split at UV seams)": 55023,
+  "vertices (welded)": 9512,
+  "triangles": 18341,
+  "watertight": false,
+  "boundary (hole) edges": 662,
+  "non-manifold edges": 0,
+  "euler number": 12,
+  "aspect ratio median / 99th pct": [
+    1.48,
+    7.02
+  ],
+  "slivers (min angle < 10 deg)": 388,
+  "triangle area min / median / max (mm^2)": [
+    0.0,
+    1.983,
+    15.6
+  ],
+  "degenerate (zero-area) triangles": 3,
+  "area ratio max/min (non-degenerate)": 2003005.2,
+  "size (mm)": [
+    141.8,
+    135.8,
+    154.0
+  ]
+}

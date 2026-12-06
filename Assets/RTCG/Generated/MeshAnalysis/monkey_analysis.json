@@ -1,0 +1,72 @@
+{
+  "modes": [
+    {
+      "name": "Triangle aspect ratio",
+      "unit": "1 = equilateral",
+      "hasLegend": true,
+      "min": 1.0,
+      "max": 4.0
+    },
+    {
+      "name": "Smallest angle",
+      "unit": "degrees, 60 = perfect",
+      "hasLegend": true,
+      "min": 0.0,
+      "max": 60.0
+    },
+    {
+      "name": "Triangle area",
+      "unit": "log10 mm^2",
+      "hasLegend": true,
+      "min": -0.4,
+      "max": 0.9
+    },
+    {
+      "name": "Mean curvature",
+      "unit": "1/m",
+      "hasLegend": true,
+      "min": -80.0,
+      "max": 80.0
+    },
+    {
+      "name": "Difference of Normals",
+      "unit": "|n_small - n_large| / 2",
+      "hasLegend": true,
+      "min": 0.0,
+      "max": 0.6816646000224444
+    },
+    {
+      "name": "DoN: top 15%",
+      "unit": "edges and grooves",
+      "hasLegend": true,
+      "min": 0.3143216836160117,
+      "max": 0.6816646000224444
+    },
+    {
+      "name": "Vertex colour",
+      "unit": "sampled from the 8K texture",
+      "hasLegend": false,
+      "min": 0.0,
+      "max": 1.0
+    }
+  ],
+  "lines": [
+    "vertices (as exported, split at UV seams): 55023",
+    "vertices (welded): 9512",
+    "triangles: 18341",
+    "watertight: False",
+    "boundary (hole) edges: 662",
+    "non-manifold edges: 0",
+    "euler number: 12",
+    "aspect ratio median / 99th pct: [1.48, 7.02]",
+    "slivers (min angle < 10 deg): 388",
+    "triangle area min / median / max (mm^2): [0.0, 1.983, 15.6]",
+    "degenerate (zero-area) triangles: 3",
+    "area ratio max/min (non-degenerate): 2003005.2",
+    "size (mm): [141.8, 135.8, 154.0]"
+  ],
+  "donRadiiMm": [
+    3.0,
+    15.0
+  ]
+}

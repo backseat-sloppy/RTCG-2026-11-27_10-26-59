@@ -1,0 +1,50 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Analysis_Surface
+  m_Shader: {fileID: 4800000, guid: 65a2dd6ab04522e4bbc0096f77f7c672, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BaseMap:
+        m_Texture: {fileID: 2800000, guid: 80a8e772bbf17bf45826bdeb68e40b3a, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _Morph: 0
+    - _PlaneHeight: 0.1
+    - _PlaneOn: 0
+    - _RimWidth: 0.0025
+    - _SphereOn: 0
+    - _SphereRadius: 0.035
+    - _Unlit: 0
+    - _UseTexture: 0
+    - _Wire: 0
+    - _WireWidth: 0.8
+    m_Colors:
+    - _BackColor: {r: 0.079999976, g: 0.089999996, b: 0.11999995, a: 1}
+    - _CutColor: {r: 1, g: 0.8, b: 0.19999996, a: 1}
+    - _RimColor: {r: 1, g: 0.85, b: 0.19999996, a: 1}
+    - _SphereCenter: {r: 0, g: 0.08, b: 0.08, a: 0}
+    - _SphereRimColor: {r: 1, g: 0.34999996, b: 0.75, a: 1}
+    - _WireColor: {r: 0, g: 0, b: 0, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

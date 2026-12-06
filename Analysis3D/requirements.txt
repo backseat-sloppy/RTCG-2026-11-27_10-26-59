@@ -1,0 +1,9 @@
+open3d==0.20.0
+pyvista==0.49.3
+trimesh==5.2.2
+scipy
+numpy
+matplotlib
+imageio
+pillow
+rtree

@@ -243,6 +243,7 @@ public sealed class MonkeyCameraLab : MonoBehaviour
             Toast(hud switch { HudLevel.Full => "Full HUD", HudLevel.Clean => "Clean frame (H to bring back)", _ => "Viewfinder" });
         }
         if (k.rKey.wasPressedThisFrame) { ResetLab(); Toast(presetName); }
+        if (k.pKey.wasPressedThisFrame) SaveShot();
         for (int i = 0; i < 5; i++)
             if (k[Key.Digit1 + i].wasPressedThisFrame) { Preset(i); Toast(presetName); }
 
@@ -717,6 +718,16 @@ public sealed class MonkeyCameraLab : MonoBehaviour
         Fill(new Rect(plot.x + (0 - lo) / (hi - lo) * plot.width, plot.y, 1, plot.height), new Color(.5f, 1, .5f, .7f));
     }
 
+    /// <summary>Saves the frame as it is on screen (HUD included, press H for a clean one) to Pictorial/.</summary>
+    private void SaveShot()
+    {
+        var folder = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "..", "Pictorial"));
+        System.IO.Directory.CreateDirectory(folder);
+        string name = "CameraLab_" + presetName.Split(' ')[0] + "_" + System.DateTime.Now.ToString("HHmmss") + ".png";
+        ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(folder, name));
+        Debug.Log("[Camera Lab] Saved Pictorial/" + name);
+    }
+
     private void DrawHelp()
     {
         Fill(HelpRect, new Color(0, 0, 0, .6f));
@@ -728,7 +739,7 @@ public sealed class MonkeyCameraLab : MonoBehaviour
                         "<b>L</b>  sun on/off   <b>N</b>  day/night\n" +
                         "<b>W</b>  white balance\n" +
                         "<b>E</b>  effects on/off (compare)\n" +
-                        "<b>H</b>  HUD   <b>R</b>  reset", label);
+                        "<b>H</b>  HUD   <b>R</b>  reset   <b>P</b>  save PNG", label);
         GUILayout.EndArea();
     }
 
