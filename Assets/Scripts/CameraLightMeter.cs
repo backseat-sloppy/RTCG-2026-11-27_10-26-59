@@ -1,15 +1,16 @@
 using System;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
+using UnityEngine.Rendering.HighDefinition;
 
 /// <summary>
 /// An image-based light meter, like the metering sensor in a real camera.
-/// A small "sensor" camera renders the same view without post-processing into a tiny HDR
-/// target, so it sees scene-linear luminance before any exposure or tone mapping is applied.
-/// The pixels are read back asynchronously and reduced to a weighted log-average luminance,
-/// a luminance histogram and an average colour (used for gray-world auto white balance).
-/// URP has no built-in auto exposure; this is what drives it in <see cref="MonkeyCameraLab"/>.
+/// A small "sensor" camera renders the same view into a tiny HDR target with HDRP's exposure and
+/// post-processing switched off, so it sees the real scene luminance in cd/m² (HDRP lights in
+/// physical units). The pixels are read back asynchronously and reduced to a trimmed weighted log-average
+/// luminance, a luminance histogram and an average colour (used for gray-world auto white balance).
+/// HDRP's own auto exposure keeps its measurement on the GPU; this meter gives
+/// <see cref="MonkeyCameraLab"/> a number it can turn into aperture, shutter and ISO.
 /// </summary>
 public sealed class CameraLightMeter : MonoBehaviour
 {
@@ -17,9 +18,12 @@ public sealed class CameraLightMeter : MonoBehaviour
 
     public const int Width = 96, Height = 54;
     public const int Bins = 96;
-    public const float HistogramMin = -16, HistogramMax = 8; // log2 scene luminance
+    public const float HistogramMin = -12, HistogramMax = 18; // log2 scene luminance (cd/m²): night … sunlit
 
     public Pattern pattern = Pattern.CenterWeighted;
+    /// <summary>Like HDRP's histogram exposure: ignore the darkest and brightest parts of the frame.</summary>
+    [Range(0, .9f)] public float ignoreDark = .1f;
+    [Range(.5f, 1)] public float ignoreBrightAbove = .95f;
 
     /// <summary>Weighted mean of log2(luminance) of the scene, before exposure.</summary>
     public float LogAverage { get; private set; }
@@ -33,6 +37,8 @@ public sealed class CameraLightMeter : MonoBehaviour
     private Camera sensor;
     private RenderTexture target;
     private bool pending;
+    private readonly float[] logs = new float[Width * Height];
+    private readonly float[] weights = new float[Width * Height];
 
     public void Init(Camera camera)
     {
@@ -47,22 +53,22 @@ public sealed class CameraLightMeter : MonoBehaviour
         sensor.depth = camera.depth - 1;
         sensor.allowHDR = true;
         sensor.allowMSAA = false;
-        sensor.clearFlags = camera.clearFlags;
-        sensor.backgroundColor = camera.backgroundColor;
         sensor.cullingMask = camera.cullingMask;
-        var data = sensor.GetUniversalAdditionalCameraData();
-        data.renderPostProcessing = false;   // meter the raw HDR scene, not the graded image
-        data.antialiasing = AntialiasingMode.None;
-        data.requiresColorTexture = false;
-        data.requiresDepthTexture = false;
+        // Meter the raw HDR scene, not the exposed and graded image.
+        if (!go.TryGetComponent(out HDAdditionalCameraData data)) data = go.AddComponent<HDAdditionalCameraData>();
+        data.antialiasing = HDAdditionalCameraData.AntialiasingMode.None;
+        data.customRenderingSettings = true;
+        foreach (var field in new[] { FrameSettingsField.ExposureControl, FrameSettingsField.Postprocess })
+        {
+            data.renderingPathCustomFrameSettingsOverrideMask.mask[(uint)field] = true;
+            data.renderingPathCustomFrameSettings.SetEnabled(field, false);
+        }
     }
 
     private void LateUpdate()
     {
         if (sensor == null) return;
         sensor.fieldOfView = source.fieldOfView;
-        sensor.clearFlags = source.clearFlags;
-        sensor.backgroundColor = source.backgroundColor;
         sensor.nearClipPlane = source.nearClipPlane;
         sensor.farClipPlane = source.farClipPlane;
         if (!pending)
@@ -72,6 +78,20 @@ public sealed class CameraLightMeter : MonoBehaviour
         }
     }
 
+    /// <summary>Weighted mean of log luminance between two percentiles, so a black sky or the sun disk cannot drag the reading.</summary>
+    private float TrimmedMean(int count, double weightSum)
+    {
+        Array.Sort(logs, weights, 0, count);
+        double low = weightSum * ignoreDark, high = weightSum * ignoreBrightAbove, seen = 0, sum = 0, used = 0;
+        for (int i = 0; i < count; i++)
+        {
+            double from = Math.Max(seen, low), to = Math.Min(seen + weights[i], high);
+            if (to > from) { sum += (to - from) * logs[i]; used += to - from; }
+            seen += weights[i];
+        }
+        return used > 0 ? (float)(sum / used) : logs[count / 2];
+    }
+
     private void OnReadback(AsyncGPUReadbackRequest request)
     {
         pending = false;
@@ -79,7 +99,8 @@ public sealed class CameraLightMeter : MonoBehaviour
         var pixels = request.GetData<Color>();
         Array.Clear(histogram, 0, Bins);
 
-        double weightSum = 0, logSum = 0, r = 0, g = 0, b = 0;
+        double weightSum = 0, r = 0, g = 0, b = 0;
+        int count = 0;
         float aspect = (float)Width / Height;
         for (int y = 0; y < Height; y++)
         for (int x = 0; x < Width; x++)
@@ -99,22 +120,26 @@ public sealed class CameraLightMeter : MonoBehaviour
             };
 
             // Clamp so the sun disk cannot swamp the reading (like the clipped top of a histogram).
-            float log = Mathf.Log(Mathf.Clamp(luminance, 1e-6f, 64f), 2);
+            float log = Mathf.Log(Mathf.Clamp(luminance, 1e-4f, 65000f), 2);
             int bin = Mathf.Clamp((int)((log - HistogramMin) / (HistogramMax - HistogramMin) * Bins), 0, Bins - 1);
             histogram[bin] += 1;
 
-            logSum += weight * log;
+            if (weight <= 0) continue;
+            logs[count] = log;
+            weights[count++] = weight;
             weightSum += weight;
-            r += weight * Mathf.Min(c.r, 8);
-            g += weight * Mathf.Min(c.g, 8);
-            b += weight * Mathf.Min(c.b, 8);
+            // Colour average for white balance, normalised per pixel so bright pixels don't dominate.
+            float n = 1 / Mathf.Max(luminance, 1e-4f);
+            r += weight * Mathf.Min(c.r * n, 4);
+            g += weight * Mathf.Min(c.g * n, 4);
+            b += weight * Mathf.Min(c.b * n, 4);
         }
         if (weightSum <= 0) return;
 
-        LogAverage = (float)(logSum / weightSum);
+        LogAverage = TrimmedMean(count, weightSum);
         AverageColor = new Color((float)(r / weightSum), (float)(g / weightSum), (float)(b / weightSum));
         float peak = 0;
-        foreach (var count in histogram) peak = Mathf.Max(peak, count);
+        foreach (var bin in histogram) peak = Mathf.Max(peak, bin);
         if (peak > 0)
             for (int i = 0; i < Bins; i++) histogram[i] /= peak;
         Readings++;

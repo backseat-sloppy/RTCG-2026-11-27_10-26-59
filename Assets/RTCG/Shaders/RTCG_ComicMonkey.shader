@@ -1,4 +1,4 @@
-// Comic-book monkey: two shaders from the exercise sources, rewritten for URP and combined.
+// Comic-book monkey: two shaders from the exercise sources, rewritten for HDRP and combined.
 //
 //  1. Halftone shading, after Ronja Böhringer (ronja-tutorials.com/post/040-halftone-shading)
 //     Lighting is not drawn as a smooth gradient but as a grid of ink dots whose size follows
@@ -47,10 +47,10 @@ Shader "RTCG/ComicMonkey"
 
     SubShader
     {
-        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Opaque" "Queue" = "Geometry" }
+        Tags { "RenderPipeline" = "HDRenderPipeline" "RenderType" = "Opaque" "Queue" = "Geometry" }
 
         HLSLINCLUDE
-        #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+        #include "RTCG_HDRP.hlsl"
 
         // Every material property in one constant buffer keeps the shader SRP Batcher compatible.
         CBUFFER_START(UnityPerMaterial)
@@ -85,18 +85,14 @@ Shader "RTCG/ComicMonkey"
         Pass
         {
             Name "ComicForward"
-            Tags { "LightMode" = "UniversalForward" }
+            Tags { "LightMode" = "ForwardOnly" }
             Cull Back
 
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma shader_feature_local _HALFTONE_ON
-            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
-            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
-            #pragma multi_compile_fog
-
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #pragma target 4.5
 
             struct Attributes
             {
@@ -111,20 +107,15 @@ Shader "RTCG/ComicMonkey"
                 float2 uv : TEXCOORD0;
                 float3 positionWS : TEXCOORD1;
                 float3 normalWS : TEXCOORD2;
-                float4 screenPos : TEXCOORD3;
-                float fogFactor : TEXCOORD4;
             };
 
             Varyings Vert(Attributes input)
             {
                 Varyings o;
-                VertexPositionInputs position = GetVertexPositionInputs(input.positionOS.xyz);
-                o.positionCS = position.positionCS;
-                o.positionWS = position.positionWS;
+                o.positionWS = TransformObjectToWorld(input.positionOS.xyz);   // camera-relative in HDRP
+                o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.normalWS = TransformObjectToWorldNormal(input.normalOS);
                 o.uv = TRANSFORM_TEX(input.uv, _BaseMap);
-                o.screenPos = ComputeScreenPos(position.positionCS);
-                o.fogFactor = ComputeFogFactor(position.positionCS.z);
                 return o;
             }
 
@@ -138,12 +129,12 @@ Shader "RTCG/ComicMonkey"
                 {
                     float a = radians(_DotAngle), sw, cw;
                     sincos(a, sw, cw);
-                    float2 p = i.positionWS.xz;
+                    float2 p = GetAbsolutePositionWS(i.positionWS).xz;
                     return float2(cw * p.x - sw * p.y, sw * p.x + cw * p.y) * _DotDensity;
                 }
 
                 // Ronja: plain screen space, 0..1 across the screen.
-                float2 screen = i.screenPos.xy / i.screenPos.w;
+                float2 screen = ComputeNormalizedDeviceCoordinates(i.positionWS, UNITY_MATRIX_VP);
 
                 // Quirk fix: pure screen-space dots stay still while the monkey turns or the camera
                 // dollies ("shower door" effect). Measuring from the object's pivot on screen and
@@ -151,14 +142,13 @@ Shader "RTCG/ComicMonkey"
                 if (_AnchorDots > 0.5)
                 {
                     float3 pivotWS = TransformObjectToWorld(float3(0, 0, 0));
-                    float4 pivotCS = TransformWorldToHClip(pivotWS);
-                    float4 pivotScreen = ComputeScreenPos(pivotCS);
+                    float2 pivotScreen = ComputeNormalizedDeviceCoordinates(pivotWS, UNITY_MATRIX_VP);
                     float distanceScale = distance(pivotWS, GetCameraPositionWS()) / _ReferenceDistance;
-                    screen = (screen - pivotScreen.xy / pivotScreen.w) * distanceScale;
+                    screen = (screen - pivotScreen) * distanceScale;
                 }
 
                 // Ronja: stretch x by the aspect ratio so the dots stay round on a wide screen.
-                screen.x *= _ScreenParams.x / _ScreenParams.y;
+                screen.x *= _ScreenSize.x / _ScreenSize.y;
 
                 // Print screens are rotated (black is usually at 45 degrees) so the grid reads less mechanically.
                 float angle = radians(_DotAngle);
@@ -191,13 +181,15 @@ Shader "RTCG/ComicMonkey"
                 }
                 float3 normal = normalize(i.normalWS);
 
-                // URP replaces the built-in _WorldSpaceLightPos0 / _LightColor0 / atten with GetMainLight.
-                Light light = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
-                float shadow = light.shadowAttenuation * light.distanceAttenuation;
+                // HDRP: the sun comes from RtcgShaderLight.cs. HDRP's shadow maps can't be read from a
+                // custom unlit pass, so there are no cast shadows here.
+                float3 lightDirection = _RTCG_LightDir;
+                half3 lightColor = _RTCG_LightColor.rgb;
+                float shadow = 1;
 
             #if defined(_HALFTONE_ON)
                 // Ronja: half-Lambert (-1..1 remapped to 0..1) times shadowing is the light intensity...
-                float intensity = saturate((dot(normal, light.direction) * 0.5 + 0.5) * lerp(_ShadowLift, 1, shadow));
+                float intensity = saturate((dot(normal, lightDirection) * 0.5 + 0.5) * lerp(_ShadowLift, 1, shadow));
                 // ...and the dot pattern is the threshold it is compared against, remapped like Photoshop levels.
                 float2 dots = DotCoordinates(i);
                 float threshold = lerp(_RemapMin, _RemapMax, HalftonePattern(dots));
@@ -214,7 +206,7 @@ Shader "RTCG/ComicMonkey"
                 }
             #else
                 // Adrian: plain cel shading, Lambert cut at a step (anti-aliased the same way).
-                float lambert = saturate(dot(normal, light.direction)) * shadow;
+                float lambert = saturate(dot(normal, lightDirection)) * shadow;
                 float edge = fwidth(lambert) * 0.5;
                 float lit = smoothstep(_LightStep - edge, _LightStep + edge, lambert);
             #endif
@@ -222,26 +214,21 @@ Shader "RTCG/ComicMonkey"
                 // Adrian: Phong highlight, cut into a hard shape with a step.
                 float3 viewDirection = GetWorldSpaceNormalizeViewDir(i.positionWS);
                 float3 reflected = reflect(-viewDirection, normal);
-                float specular = pow(saturate(dot(reflected, light.direction)), _Gloss);
+                float specular = pow(saturate(dot(reflected, lightDirection)), _Gloss);
                 float specularEdge = fwidth(specular) * 0.5;
                 specular = smoothstep(_GlossStep - specularEdge, _GlossStep + specularEdge, specular) * shadow;
 
                 // 0: shadow = albedo darkened by the ink (wood stays wood). 1: flat printed ink (pop-art Ben-Day dots).
                 half3 ink = lerp(albedo * (_InkColor.rgb + _AmbientLight.rgb), _InkColor.rgb, _InkTint);
-                half3 paper = albedo * light.color;
-                half3 colour = lerp(ink, paper, lit) + specular * _SpecularColor.rgb * light.color;
-                // Fog per pixel, not per vertex: the floor is a few huge quads, and per-vertex fog is
-                // interpolated across 20 m triangles, so the fade to the backdrop came out as a hard edge.
-                colour = MixFog(colour, ComputeFogFactor(TransformWorldToHClip(i.positionWS).z));
-                return half4(colour, 1);
+                half3 paper = albedo * lightColor;
+                half3 colour = lerp(ink, paper, lit) + specular * _SpecularColor.rgb * lightColor;
+                return RtcgOutput(RtcgFog(colour, i.positionWS));
             }
             ENDHLSL
         }
 
         // ------------------------------------------------------------------ 2. outline pass
-        // URP draws one UniversalForward pass and one SRPDefaultUnlit pass per object, so the outline
-        // gets that tag. (Adrian's file puts the outline in a URP pass and the lighting in a CGPROGRAM
-        // pass with no LightMode; URP never runs that second pass.)
+        // HDRP draws the ForwardOnly pass and then the SRPDefaultUnlit pass, so the outline gets that tag.
         Pass
         {
             Name "Outline"
@@ -252,7 +239,7 @@ Shader "RTCG/ComicMonkey"
             HLSLPROGRAM
             #pragma vertex OutlineVert
             #pragma fragment OutlineFrag
-            #pragma multi_compile_fog
+            #pragma target 4.5
 
             struct Attributes
             {
@@ -264,7 +251,7 @@ Shader "RTCG/ComicMonkey"
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
-                float fogFactor : TEXCOORD0;
+                float3 positionWS : TEXCOORD0;
             };
 
             Varyings OutlineVert(Attributes input)
@@ -282,88 +269,17 @@ Shader "RTCG/ComicMonkey"
                 positionWS += normalWS * _OutlineWidth * 0.01 * distanceToCamera;
 
                 o.positionCS = TransformWorldToHClip(positionWS);
-                o.fogFactor = ComputeFogFactor(o.positionCS.z);
+                o.positionWS = positionWS;
                 return o;
             }
 
             half4 OutlineFrag(Varyings i) : SV_Target
             {
                 clip(_OutlineWidth - 0.001); // width 0 = no outline
-                return half4(MixFog(_OutlineColor.rgb, i.fogFactor), 1);
+                return RtcgOutput(RtcgFog(_OutlineColor.rgb, i.positionWS));
             }
             ENDHLSL
         }
 
-        // ------------------------------------------------------------------ 3. shadows and depth
-        Pass
-        {
-            Name "ShadowCaster"
-            Tags { "LightMode" = "ShadowCaster" }
-            ZWrite On
-            ZTest LEqual
-            ColorMask 0
-            Cull Back
-
-            HLSLPROGRAM
-            #pragma vertex ShadowVert
-            #pragma fragment ShadowFrag
-            #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
-
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
-
-            float3 _LightDirection;
-            float3 _LightPosition;
-
-            struct Attributes
-            {
-                float4 positionOS : POSITION;
-                float3 normalOS : NORMAL;
-            };
-
-            float4 ShadowVert(Attributes input) : SV_POSITION
-            {
-                float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
-                float3 normalWS = TransformObjectToWorldNormal(input.normalOS);
-            #if defined(_CASTING_PUNCTUAL_LIGHT_SHADOW)
-                float3 lightDirection = normalize(_LightPosition - positionWS);
-            #else
-                float3 lightDirection = _LightDirection;
-            #endif
-                float4 positionCS = TransformWorldToHClip(ApplyShadowBias(positionWS, normalWS, lightDirection));
-            #if UNITY_REVERSED_Z
-                positionCS.z = min(positionCS.z, UNITY_NEAR_CLIP_VALUE);
-            #else
-                positionCS.z = max(positionCS.z, UNITY_NEAR_CLIP_VALUE);
-            #endif
-                return positionCS;
-            }
-
-            half4 ShadowFrag() : SV_Target { return 0; }
-            ENDHLSL
-        }
-
-        Pass
-        {
-            Name "DepthOnly"
-            Tags { "LightMode" = "DepthOnly" }
-            ZWrite On
-            ColorMask R
-            Cull Back
-
-            HLSLPROGRAM
-            #pragma vertex DepthVert
-            #pragma fragment DepthFrag
-
-            float4 DepthVert(float4 positionOS : POSITION) : SV_POSITION
-            {
-                return TransformObjectToHClip(positionOS.xyz);
-            }
-
-            half DepthFrag(float4 positionCS : SV_POSITION) : SV_Target
-            {
-                return positionCS.z;
-            }
-            ENDHLSL
-        }
     }
 }

@@ -11,7 +11,7 @@ namespace RTCG
     public class MonkeyOptimizationLab : MonoBehaviour
     {
         public Mesh[] lodMeshes;        // LOD0, LOD1, LOD2
-        public Material baseMaterial;   // URP Lit monkey material
+        public Material baseMaterial;   // HDRP Lit monkey material
         public Texture2D diffuse;
         public Texture2D normal;
 
@@ -122,14 +122,14 @@ namespace RTCG
             // LOD off = every monkey always uses LOD0
             foreach (var g in groups) g.ForceLOD(lodOn ? -1 : 0);
 
-            // URP's SRP Batcher overrides GPU instancing, so it has to be off for instancing to happen
+            // The SRP Batcher overrides GPU instancing, so it has to be off for instancing to happen
             GraphicsSettings.useScriptableRenderPipelineBatching = !instancingOn;
 
             for (int l = 0; l < 3; l++)
             {
                 mats[l].enableInstancing = instancingOn;
-                mats[l].SetTexture("_BaseMap", mipmapsOn ? diffuse : diffuseNoMips);
-                mats[l].SetTexture("_BumpMap", mipmapsOn ? normal : normalNoMips);
+                mats[l].SetTexture("_BaseColorMap", mipmapsOn ? diffuse : diffuseNoMips);
+                mats[l].SetTexture("_NormalMap", mipmapsOn ? normal : normalNoMips);
                 mats[l].SetColor("_BaseColor", colourByLod ? tints[l] : Color.white);
             }
         }

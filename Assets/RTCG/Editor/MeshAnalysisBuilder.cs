@@ -5,7 +5,6 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 
 /// <summary>
 /// Builds the 12 NOV scene: the analysis results from Analysis3D/monkey_analysis.py, shown live
@@ -46,6 +45,8 @@ internal static class MeshAnalysisBuilder
         RenderSettings.ambientMode = AmbientMode.Flat;
         RenderSettings.ambientLight = new Color(.3f, .31f, .35f);
         RenderSettings.skybox = null;
+        sun.gameObject.AddComponent<RtcgShaderLight>().brightness = sun.intensity;
+        HdrpFlatScene.Volume("Assets/RTCG/Generated/MeshAnalysis/Flat colour volume.asset");
 
         var viewerObject = new GameObject("Mesh Analysis");
         var viewer = viewerObject.AddComponent<MeshAnalysisViewer>();
@@ -61,9 +62,7 @@ internal static class MeshAnalysisBuilder
         camera.fieldOfView = 30;
         camera.nearClipPlane = .01f;
         camera.farClipPlane = 20;
-        var cameraData = camera.GetUniversalAdditionalCameraData();
-        cameraData.renderPostProcessing = false;   // the colour maps must stay exactly as computed
-        cameraData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+        HdrpFlatScene.Camera(camera, Background);   // the colour maps must stay exactly as computed
         camera.gameObject.AddComponent<AudioListener>();
         var orbit = camera.gameObject.AddComponent<OrbitCamera>();
         orbit.target = new Vector3(0, .077f, 0);   // half of the 154 mm tall monkey

@@ -1,16 +1,18 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
+using UnityEngine.Rendering.HighDefinition;
 using UnityEngine.SceneManagement;
 
 /// <summary>
 /// "Treat the camera in your rendering engine as an actual camera."
 /// Aperture, shutter speed and ISO are the only exposure controls, and each one also drives
 /// its physical side effect: aperture -> depth of field and lens vignetting, shutter -> motion
-/// blur, ISO -> sensor noise (film grain). A real light meter (<see cref="CameraLightMeter"/>)
-/// drives aperture-/shutter-priority auto exposure with asymmetric eye-adaptation timing, and
-/// white balance works like a camera's: Kelvin presets or gray-world auto white balance.
+/// blur, ISO -> sensor noise (film grain). HDRP: the scene is lit in physical units (sun in lux,
+/// lantern in lumen) and HDRP's "Physical Camera" exposure turns aperture, shutter and ISO into the
+/// exposure. A light meter (<see cref="CameraLightMeter"/>) measures the scene's EV100 and drives
+/// aperture-/shutter-priority auto exposure with asymmetric eye-adaptation timing.
+/// White balance works like a camera's: Kelvin presets or gray-world auto white balance.
 /// Bloom and screen-space lens flare react to the HDR highlights (sun, practical lantern).
 /// </summary>
 [RequireComponent(typeof(Camera))]
@@ -24,8 +26,6 @@ public sealed class MonkeyCameraLab : MonoBehaviour
     [Header("Camera body")]
     [Tooltip("Optional. Found by name (\"Monkey…\") when empty.")]
     public Transform subject;
-    [Tooltip("Post exposure (EV) = calibration − EV100. 15 = the sunny-16 rule: the authored daylight shot meters at EV 15.")]
-    public float calibration = 15f;
     public float slowestHandheldShutter = 1 / 60f;
     public float maxAutoIso = 6400;
 
@@ -35,7 +35,7 @@ public sealed class MonkeyCameraLab : MonoBehaviour
 
     [Header("Practical light")]
     public bool createLantern = true;
-    public float lanternIntensity = .006f; // ~10 stops under the sun, like a real lamp
+    public float lanternLumen = 400;   // a ~40 W bulb: ~10 stops under the 100,000 lux sun at the monkey
 
     private enum ExposureMode { Manual, AperturePriority, ShutterPriority }
     private enum FocusMode { Subject, Background, CenterAF, Point }
@@ -58,15 +58,16 @@ public sealed class MonkeyCameraLab : MonoBehaviour
     private MotionBlur blur;
     private FilmGrain grain;
     private ScreenSpaceLensFlare flare;
+    private Exposure exposure;
+    private SkySettings sky;
 
     private ExposureMode mode = ExposureMode.AperturePriority;
     private FocusMode focusMode = FocusMode.Subject;
     private WhiteBalanceMode whiteBalance = WhiteBalanceMode.Daylight; // like a camera on "sunny": the 4800K sun stays warm
     private float aperture = 2.8f, shutter = 1 / 4000f, iso = 100;
     private float focal, focalTarget, compensation;
-    private float neededEv, adaptedEv, appliedEv, ndStops;
-    private float meteredGrey;           // log2 luminance that maps to middle grey (calibrated once)
-    private bool calibrated;
+    private float neededEv, adaptedEv, appliedEv, ndStops;   // all EV100: what the scene needs, what the eye has adapted to, what the camera is set to
+    private bool calibrated;   // the meter has its first reading
     private float focusDistance;
     private Vector3 focusPoint;
     private Color whiteBalanceGain = Color.white;
@@ -80,12 +81,7 @@ public sealed class MonkeyCameraLab : MonoBehaviour
     private bool sunOn = true, night, orbiting;
     private Light lantern, skyFill;
     private Renderer lanternBulb;
-    private Material sky;
-    private SphericalHarmonicsL2 dayAmbient;
-    private float daySkyExposure = 1, dayFill, bloomThreshold = 1, homeFocal;
-    private Color dayFog, daySkyColor, dayEquatorColor, dayGroundColor;
-    private float dayReflection = 1;
-    private CameraClearFlags dayClearFlags = CameraClearFlags.Skybox;
+    private float daySkyExposure, dayFill, homeFocal;
     private Pose home;
 
     private static readonly Rect HelpRect = new Rect(12, 12, 250, 150);
@@ -109,22 +105,23 @@ public sealed class MonkeyCameraLab : MonoBehaviour
         grain = Effect<FilmGrain>(profile);
         flare = Effect<ScreenSpaceLensFlare>(profile);
 
-        dof.mode.Override(DepthOfFieldMode.Bokeh);
-        dof.bladeCount.Override(6);
-        dof.focusDistance.overrideState = dof.aperture.overrideState = dof.focalLength.overrideState = true;
-        color.postExposure.overrideState = color.colorFilter.overrideState = true;
+        // HDRP reads aperture, focus distance, shutter and ISO straight from the Camera's physical properties.
+        exposure = Effect<Exposure>(profile);
+        exposure.mode.Override(UnityEngine.Rendering.HighDefinition.ExposureMode.UsePhysicalCamera);
+        exposure.compensation.overrideState = true;   // used for the ND filter
+        dof.focusMode.Override(DepthOfFieldMode.UsePhysicalCamera);
+        dof.focusDistanceMode.Override(FocusDistanceMode.Camera);
+        cam.bladeCount = 6;
+        color.colorFilter.overrideState = true;
         vignette.intensity.overrideState = true;
-        blur.mode.Override(MotionBlurMode.CameraAndObjects);
-        blur.quality.Override(MotionBlurQuality.High);
-        blur.clamp.Override(.2f);
         blur.intensity.overrideState = true;
+        blur.maximumVelocity.Override(400);
         grain.type.Override(FilmGrainLookup.Thin2);
         grain.response.Override(.75f);
         grain.intensity.overrideState = true;
-        bloomThreshold = bloom.threshold.value;
-        bloom.threshold.overrideState = true;
-        flare.intensity.Override(1.1f);
-        flare.streaksIntensity.Override(.5f);
+        // HDRP blooms after exposure, so one threshold works by day and by night.
+        flare.intensity.Override(.5f);
+        flare.streaksIntensity.Override(.15f);
         flare.chromaticAbberationIntensity.Override(.6f);
 
         if (subject == null)
@@ -163,18 +160,15 @@ public sealed class MonkeyCameraLab : MonoBehaviour
 
     private void CaptureDaylight()
     {
-        dayAmbient = RenderSettings.ambientProbe;
-        dayFog = RenderSettings.fogColor;
-        daySkyColor = RenderSettings.ambientSkyColor;
-        dayEquatorColor = RenderSettings.ambientEquatorColor;
-        dayGroundColor = RenderSettings.ambientGroundColor;
-        dayReflection = RenderSettings.reflectionIntensity;
-        dayClearFlags = cam.clearFlags;
-        if (RenderSettings.skybox != null)
+        // In HDRP the sky is the ambient light too: dimming it dims the whole environment.
+        var profile = volume.profile;
+        if (profile.TryGet(out PhysicallyBasedSky physical)) sky = physical;
+        else if (profile.TryGet(out GradientSky gradient)) sky = gradient;
+        else if (profile.TryGet(out HDRISky hdri)) sky = hdri;
+        if (sky != null)
         {
-            sky = new Material(RenderSettings.skybox);   // instance: never edits the asset
-            RenderSettings.skybox = sky;
-            if (sky.HasProperty("_Exposure")) daySkyExposure = sky.GetFloat("_Exposure");
+            sky.exposure.overrideState = true;
+            daySkyExposure = sky.exposure.value;
         }
         var fill = GameObject.Find("Cool sky bounce");
         if (fill != null && fill.TryGetComponent(out skyFill)) dayFill = skyFill.intensity;
@@ -196,7 +190,8 @@ public sealed class MonkeyCameraLab : MonoBehaviour
         lantern.type = LightType.Point;
         lantern.useColorTemperature = true;
         lantern.colorTemperature = 2700;   // tungsten
-        lantern.intensity = lanternIntensity;
+        lantern.lightUnit = LightUnit.Lumen;
+        lantern.intensity = lanternLumen;
         lantern.range = 6;
         lantern.shadows = LightShadows.Soft;
 
@@ -208,10 +203,10 @@ public sealed class MonkeyCameraLab : MonoBehaviour
         Destroy(bulb.GetComponent<Collider>());
         lanternBulb = bulb.GetComponent<Renderer>();
         lanternBulb.shadowCastingMode = ShadowCastingMode.Off;
-        var material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+        var material = new Material(Shader.Find("HDRP/Lit"));
         material.SetColor("_BaseColor", new Color(.05f, .04f, .03f));
-        material.SetColor("_EmissionColor", Mathf.CorrelatedColorTemperatureToRGB(2700) * .6f);
-        material.EnableKeyword("_EMISSION");
+        // HDRP emission is in nits: a frosted bulb is a few thousand cd/m².
+        material.SetColor("_EmissiveColor", Mathf.CorrelatedColorTemperatureToRGB(2700) * 4000f);
         material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
         lanternBulb.sharedMaterial = material;
     }
@@ -304,22 +299,12 @@ public sealed class MonkeyCameraLab : MonoBehaviour
     private void UpdateLighting()
     {
         // Night: sky light drops ~13 stops (EV 15 -> EV 2), leaving the lantern (~EV 6) as the dominant light.
-        float daylight = night ? .00012f : 1f;
         if (sunlight != null) sunlight.enabled = sunOn && !night;
-        RenderSettings.ambientProbe = dayAmbient * daylight;
-        // Trilight ambient is rebuilt from these colours, and the sky reflection lights glossy surfaces.
-        RenderSettings.ambientSkyColor = daySkyColor * daylight;
-        RenderSettings.ambientEquatorColor = dayEquatorColor * daylight;
-        RenderSettings.ambientGroundColor = dayGroundColor * daylight;
-        RenderSettings.reflectionIntensity = dayReflection * daylight;
+        // HDRP: the sky's exposure also scales the ambient light and reflections it gives the scene.
+        if (sky != null) sky.exposure.value = daySkyExposure - (night ? 13 : 0);
         // The lantern is a night practical; by day a glowing ball in the grass only clutters the frame.
         if (lantern != null) lantern.gameObject.SetActive(night);
-        // The procedural sky does not dim far enough for a 10-stop exposure jump; use a dark night sky.
-        cam.clearFlags = night ? CameraClearFlags.SolidColor : dayClearFlags;
-        cam.backgroundColor = new Color(.35f, .45f, .8f) * .00005f;
-        RenderSettings.fogColor = dayFog * daylight;
-        if (sky != null && sky.HasProperty("_Exposure")) sky.SetFloat("_Exposure", daySkyExposure * daylight);
-        if (skyFill != null) skyFill.intensity = dayFill * daylight;
+        if (skyFill != null) skyFill.intensity = dayFill * (night ? .00012f : 1f);
     }
 
     private void UpdateFocus()
@@ -339,21 +324,24 @@ public sealed class MonkeyCameraLab : MonoBehaviour
 
     private void UpdateExposure()
     {
-        if (!calibrated && meter.Readings >= 10 && meter.LogAverage > -12)
+        // HDRP lights the scene in physical units, so the meter reads real luminance (cd/m²).
+        // A reflected-light meter (K = 12.5) turns the average luminance L into EV100 = log2(L · 100 / 12.5):
+        // a sunny scene meters around EV 15, the "sunny 16" rule.
+        float sceneEv = meter.LogAverage + Mathf.Log(100 / 12.5f, 2);
+        if (!calibrated && meter.Readings >= 10)
         {
-            meteredGrey = meter.LogAverage; // authored daylight look = correctly exposed
             calibrated = true;
-            adaptedEv = 0;
-            Preset(0); // calibrated on the authored shot; now open on the composed portrait
+            adaptedEv = sceneEv;
+            Preset(0); // first reading: open on the composed portrait
         }
-        if (!calibrated) { appliedEv = 0; return; }
+        if (!calibrated) { appliedEv = 15; return; }
 
-        // Exposure (EV) the meter asks for, relative to the authored daylight look.
-        neededEv = meteredGrey - meter.LogAverage + compensation;
-        float rate = neededEv < adaptedEv ? adaptToBright : adaptToDark;
+        // Exposure compensation: +1 EV means "expose one stop brighter than the meter says".
+        neededEv = sceneEv - compensation;
+        float rate = neededEv > adaptedEv ? adaptToBright : adaptToDark;
         adaptedEv = Mathf.Lerp(adaptedEv, neededEv, 1 - Mathf.Exp(-rate * Time.unscaledDeltaTime));
 
-        float ev100 = calibration - adaptedEv; // the scene brightness the camera must expose for
+        float ev100 = adaptedEv; // the scene brightness the camera must expose for
         float pow = Mathf.Pow(2, ev100);
         ndStops = 0;
         switch (mode)
@@ -386,7 +374,7 @@ public sealed class MonkeyCameraLab : MonoBehaviour
                 break;
             }
         }
-        appliedEv = calibration - Ev100(aperture, shutter, iso) - ndStops;
+        appliedEv = Ev100(aperture, shutter, iso) + ndStops;   // what the camera is actually set to
     }
 
     private static float Ev100(float n, float t, float isoValue) =>
@@ -431,14 +419,9 @@ public sealed class MonkeyCameraLab : MonoBehaviour
         cam.iso = Mathf.RoundToInt(iso);
         cam.focusDistance = focusDistance;
 
-        color.postExposure.value = appliedEv;
+        // HDRP's physical camera exposure uses aperture, shutter and ISO; the ND filter is extra darkening.
+        exposure.compensation.value = -ndStops;
         color.colorFilter.value = whiteBalanceGain;
-        // URP blooms before exposure is applied; HDRP blooms after. Move the threshold into exposed
-        // space so a lamp that is dim by day still blooms once the camera has adapted to night.
-        bloom.threshold.value = bloomThreshold * Mathf.Pow(2, -appliedEv);
-        dof.focusDistance.value = focusDistance;
-        dof.aperture.value = aperture;
-        dof.focalLength.value = focal;
         // Wide-open lenses vignette more.
         vignette.intensity.value = .1f + .3f * Mathf.Clamp01((4 - aperture) / 2.6f);
         // Blur length = fraction of the frame interval the shutter is open (shutter angle).
@@ -484,7 +467,8 @@ public sealed class MonkeyCameraLab : MonoBehaviour
             case 4: // night, the lantern is the only real light
                 aperture = 1.8f;
                 night = true;
-                Compose(-25, 4.6f, .05f, 50, .4f, .5f);
+                meter.pattern = CameraLightMeter.Pattern.Spot; // most of the frame is black: meter the monkey
+                Compose(-25, 4.6f, .05f, 50, .5f, .5f);
                 break;
         }
     }
@@ -665,7 +649,7 @@ public sealed class MonkeyCameraLab : MonoBehaviour
             Fill(new Rect(tx, meterY + 12, 1, s == 0 ? 10 : 5), new Color(1, 1, 1, .8f));
             if (full) GUI.Label(new Rect(tx - 15, meterY - 4, 30, 16), s > 0 ? "+" + s : s.ToString(), tickStyle);
         }
-        float error = Mathf.Clamp(appliedEv - neededEv + compensation, -3.2f, 3.2f); // over/under vs. meter
+        float error = Mathf.Clamp(neededEv + compensation - appliedEv, -3.2f, 3.2f); // over/under vs. meter
         float x = meterX + 6 + (error + 3) / 6f * (meterW - 12);
         Fill(new Rect(x - 2, meterY + 19, 5, 7), Mathf.Abs(error) > .34f ? new Color(1, .45f, .3f) : new Color(.5f, 1, .5f));
 
@@ -677,10 +661,10 @@ public sealed class MonkeyCameraLab : MonoBehaviour
             CameraLightMeter.Pattern.Average => "average", CameraLightMeter.Pattern.CenterWeighted => "center-weighted", _ => "spot",
         };
         GUI.Label(new Rect(12, h - 28, w - 300, 22),
-            $"<color=#bbbbbb>{presetName}   ·   meter: {meterName}   ·   {state}   ·   scene {calibration - adaptedEv:0.0} EV100   ·   " +
+            $"<color=#bbbbbb>{presetName}   ·   meter: {meterName}   ·   {state}   ·   scene {neededEv + compensation:0.0} EV100   ·   " +
             $"{(night ? "night" : sunOn ? "sun on" : "sun off")}{(lantern != null && lantern.gameObject.activeSelf ? " + lantern" : "")}</color>", small);
         GUI.Label(new Rect(meterX, meterY + 26, meterW, 18),
-            $"<color=#bbbbbb>exposure applied {appliedEv:+0.00;-0.00;0.00} EV</color>", small);
+            $"<color=#bbbbbb>camera set to EV100 {appliedEv:0.0}</color>", small);
     }
 
     private string WhiteBalanceName() => whiteBalance switch
@@ -709,7 +693,8 @@ public sealed class MonkeyCameraLab : MonoBehaviour
         for (int i = 0; i < CameraLightMeter.Bins; i++)
         {
             float log = CameraLightMeter.HistogramMin + (i + .5f) * binWidth;
-            float relative = log + appliedEv - meteredGrey;
+            // Middle grey at the camera's EV100 has luminance 12.5 · 2^EV / 100, i.e. log2 = EV − 3.
+            float relative = log - (appliedEv - Mathf.Log(100 / 12.5f, 2));
             if (relative < lo || relative > hi) continue;
             float x = plot.x + (relative - lo) / (hi - lo) * plot.width;
             float height = meter.histogram[i] * plot.height;

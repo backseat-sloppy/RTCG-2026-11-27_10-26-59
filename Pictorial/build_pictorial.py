@@ -175,7 +175,7 @@ p(("b", "Abstract  "),
   "object: a wooden toy monkey that I scanned with photogrammetry. The monkey is lit as a product photo, filmed "
   "with a virtual camera, turned into a hologram and a comic-book drawing with shaders, multiplied 900 times to "
   "test optimisation, lit by environment maps and finally analysed as a mesh. The work was made with "
-  "Unity 6 (HDRP, later URP), RealityCapture and Python.")
+  "Unity 6 (HDRP), RealityCapture and Python.")
 p(("b", "Keywords  "),
   "Real-time computer graphics, Unity, photogrammetry, lighting, camera, Shader Graph, HLSL, optimisation, "
   "image-based lighting, mesh analysis, Python")
@@ -215,14 +215,17 @@ todo("the ray-traced version (Blender or similar) and how it compares to Unity."
 # 24 SEP
 h1("Camera")
 p("For the camera exercise I put the monkey outside, on a rocky hill with grass, lit by a low afternoon sun and the "
-  "sky (URP). The idea was to treat the Unity camera like a real camera: aperture, shutter speed and ISO are the "
+  "physically based sky (HDRP, with the sun at 100,000 lux). The idea was to treat the Unity camera like a real camera: aperture, shutter speed and ISO are the "
   "only exposure controls, and each one also has its side effect. The aperture changes the depth of field, the "
   "shutter speed changes the motion blur and a higher ISO adds noise (film grain).")
 figure(HERE / "24Sep_CameraLab_6_portrait_viewfinder.png",
-       "The portrait preset with the viewfinder: aperture priority, 1/8000 s, f/2, ISO 100, 70 mm.")
-p("URP has no automatic exposure, so I wrote a small light meter. A second camera renders the same view into a "
-  "tiny HDR texture, and the script averages its brightness. That drives aperture or shutter priority like on a "
-  "real camera, and the exposure adapts slowly, like eyes. Five presets show the effects:")
+       "The portrait preset with the viewfinder: aperture priority, 1/1912 s, f/2, ISO 100, 70 mm.")
+p("HDRP has a physical camera mode, where the exposure comes straight from aperture, shutter and ISO. Its own "
+  "auto exposure keeps the measured value on the GPU, so I wrote a small light meter: a second camera renders the "
+  "same view into a tiny HDR texture with exposure off, so it sees the real luminance in cd/m². The script "
+  "turns that into aperture or shutter priority like on a real camera, and the exposure adapts slowly, like eyes. "
+  "At night more than half of the frame is black, so an average meter overexposed the monkey by several stops; "
+  "like a photographer, that preset spot-meters the subject instead. Five presets show the effects:")
 for line in ("portrait at 70 mm and f/2, with the background out of focus,",
              "landscape at 35 mm and f/11, where everything is sharp,",
              "into the sun at 18 mm, with bloom and lens flare,",
@@ -262,8 +265,10 @@ p("The halftone shader draws shadows as a grid of dots: the darker a pixel is, t
   "so only a dark rim shows around the model. Its width is multiplied by the distance to the camera, so the line "
   "stays the same thickness on screen.")
 p(("b", "Quirks. "),
-  "Both shaders were made for the built-in pipeline, so I rewrote them for URP. URP silently skipped the outline "
-  "pass until I gave it the SRPDefaultUnlit tag. The outline also cracked open along the scan's UV seams, so I "
+  "Both shaders were made for the built-in pipeline, so I rewrote them for HDRP. HDRP has no simple "
+  "main-light function for hand-written shaders, so a small script passes the sun's direction and colour in as "
+  "global values, and the outline only draws with the SRPDefaultUnlit tag. The cost is that the dots no longer "
+  "show cast shadows, because HDRP's shadow maps can't be read from a custom unlit pass. The outline also cracked open along the scan's UV seams, so I "
   "baked smoothed normals into a UV channel. Finally, the screen-space dots slid over the monkey when the camera "
   "moved, so I anchored them to the monkey's position on screen.")
 figure(HERE / "04_ComicShaders_15Oct_3_combined.png", "The combined shader up close.")

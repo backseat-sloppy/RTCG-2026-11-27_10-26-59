@@ -19,18 +19,19 @@ Shader "RTCG/MeshAnalysisView"
 
     SubShader
     {
-        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Opaque" }
+        Tags { "RenderPipeline" = "HDRenderPipeline" "RenderType" = "Opaque" }
 
         Pass
         {
-            Tags { "LightMode" = "UniversalForward" }
+            Tags { "LightMode" = "ForwardOnly" }
             Cull Off   // the scan is an open shell, so we want to see the inside when it is cut
 
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #pragma target 4.5
+            #include "RTCG_HDRP.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
 
             TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
 
@@ -75,8 +76,9 @@ Shader "RTCG/MeshAnalysisView"
 
             half4 frag(v2f i, bool front : SV_IsFrontFace) : SV_Target
             {
-                float planeDist = _PlaneHeight - i.worldPos.y;
-                float sphereDist = distance(i.worldPos, _SphereCenter.xyz) - _SphereRadius;
+                float3 world = GetAbsolutePositionWS(i.worldPos);   // HDRP works relative to the camera
+                float planeDist = _PlaneHeight - world.y;
+                float sphereDist = distance(world, _SphereCenter.xyz) - _SphereRadius;
                 if (_PlaneOn > 0.5) clip(planeDist);
                 if (_SphereOn > 0.5) clip(sphereDist);
 
@@ -85,8 +87,7 @@ Shader "RTCG/MeshAnalysisView"
                 if (_Unlit < 0.5)
                 {
                     float3 n = normalize(i.normal) * (front ? 1 : -1);
-                    Light sun = GetMainLight();
-                    half light = dot(n, sun.direction) * 0.5 + 0.5;   // half lambert
+                    half light = dot(n, _RTCG_LightDir) * 0.5 + 0.5;   // half lambert
                     col *= 0.4 + 0.7 * light;
                 }
                 if (!front) col *= 0.3;   // inside of the shell is darker
@@ -95,7 +96,7 @@ Shader "RTCG/MeshAnalysisView"
                 if (_PlaneOn > 0.5 && planeDist < 0.002) col = _CutColor.rgb;
                 if (_SphereOn > 0.5 && sphereDist < 0.002) col = _CutColor.rgb;
 
-                return half4(col, 1);
+                return RtcgOutput(col);
             }
             ENDHLSL
         }

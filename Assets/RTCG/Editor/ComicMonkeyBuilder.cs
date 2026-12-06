@@ -6,7 +6,6 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 
 /// <summary>
@@ -87,11 +86,15 @@ internal static class ComicMonkeyBuilder
         RenderSettings.skybox = null;
         // Seamless backdrop: fog fades the dotted floor into the backdrop colour before it reaches the
         // horizon, so there is no visible edge where the floor ends (a printed page, not a set).
-        RenderSettings.fog = true;
-        RenderSettings.fogMode = FogMode.Linear;
-        RenderSettings.fogColor = Backdrop;
-        RenderSettings.fogStartDistance = 8;
-        RenderSettings.fogEndDistance = 30;
+        // HDRP: the shader reads the sun and this fog from RtcgShaderLight.
+        RenderSettings.fog = false;
+        var shaderLight = sun.gameObject.AddComponent<RtcgShaderLight>();
+        shaderLight.brightness = sunIntensity;
+        shaderLight.fog = true;
+        shaderLight.fogColor = Backdrop;
+        shaderLight.fogStart = 8;
+        shaderLight.fogEnd = 30;
+        HdrpFlatScene.Volume("Assets/RTCG/Materials/Comic flat colour volume.asset");
 
         var floor = GameObject.CreatePrimitive(PrimitiveType.Plane);
         floor.name = "Paper floor";
@@ -147,9 +150,7 @@ internal static class ComicMonkeyBuilder
         camera.fieldOfView = 30;
         camera.nearClipPlane = .05f;
         camera.farClipPlane = 100;
-        var data = camera.GetUniversalAdditionalCameraData();
-        data.renderPostProcessing = false;   // keep the flat printed colours
-        data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+        HdrpFlatScene.Camera(camera, Backdrop);   // keep the flat printed colours
         camera.gameObject.AddComponent<AudioListener>();
         var orbit = camera.gameObject.AddComponent<OrbitCamera>();
         orbit.target = new Vector3(0, .5f, 0);
