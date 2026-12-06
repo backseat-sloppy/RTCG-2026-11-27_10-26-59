@@ -35,10 +35,14 @@ internal static class HdriIblBuilder
         AssetDatabase.DeleteAsset(profilePath);
         var profile = ScriptableObject.CreateInstance<VolumeProfile>();
         AssetDatabase.CreateAsset(profile, profilePath);
-        profile.Add<VisualEnvironment>().skyType.Override((int)SkyType.HDRI);
+        var environment = profile.Add<VisualEnvironment>();
+        environment.skyType.Override((int)SkyType.HDRI);
+        environment.skyAmbientMode.Override(SkyAmbientMode.Dynamic);   // diffuse light from the HDRI, no baking needed
         profile.Add<HDRISky>().hdriSky.Override(cubemap);   // background, diffuse light and reflections
         profile.Add<Fog>().enabled.Override(false);
-        profile.Add<Exposure>().mode.Override(ExposureMode.Automatic);
+        var exposure = profile.Add<Exposure>();
+        exposure.mode.Override(ExposureMode.Automatic);
+        exposure.compensation.Override(1.5f);   // the bright sky would otherwise leave the wooden monkey dark
         profile.Add<Tonemapping>().mode.Override(TonemappingMode.ACES);
         foreach (var c in profile.components) AssetDatabase.AddObjectToAsset(c, profile);
         EditorUtility.SetDirty(profile);
@@ -49,27 +53,37 @@ internal static class HdriIblBuilder
         var mesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Monkey/Monkey.obj");
         foreach (var asset in AssetDatabase.LoadAllAssetsAtPath("Assets/Monkey/Monkey.obj"))
             if (asset is Mesh m) { mesh = m; break; }
-        Monkey("Monkey (textured)", -1.2f, mesh, AssetDatabase.LoadAssetAtPath<Material>("Assets/Monkey/Monkey_Mat.mat"));
+        Monkey("Monkey (textured)", -.8f, mesh, AssetDatabase.LoadAssetAtPath<Material>("Assets/Monkey/Monkey_Mat.mat"));
         Monkey("Monkey (chrome)", 0, mesh, Metal("IBL_Chrome_HDRP", Color.white, 1));
-        Monkey("Monkey (rough metal)", 1.2f, mesh, Metal("IBL_RoughMetal_HDRP", new Color(0, .94f, 1), .45f));
+        Monkey("Monkey (rough metal)", .8f, mesh, Metal("IBL_RoughMetal_HDRP", new Color(0, .94f, 1), .45f));
 
         var probeObject = new GameObject("Reflection Probe");
-        probeObject.transform.position = new Vector3(0, .45f, 0);
+        // In front of the monkeys: at (0, .45, 0) the probe would sit inside the chrome monkey and capture only its inside.
+        probeObject.transform.position = new Vector3(0, .45f, -.7f);
         probeObject.AddComponent<ReflectionProbe>();
         var probe = probeObject.GetComponent<HDAdditionalReflectionData>() ?? probeObject.AddComponent<HDAdditionalReflectionData>();
         probe.mode = ProbeSettings.Mode.Realtime;
-        probe.realtimeMode = ProbeSettings.RealtimeMode.OnEnable;
+        probe.realtimeMode = ProbeSettings.RealtimeMode.EveryFrame;   // follows the orbiting camera and the moving reflections
         probe.influenceVolume.shape = InfluenceShape.Box;
-        probe.influenceVolume.boxSize = new Vector3(4, 2, 2);
+        probe.influenceVolume.boxSize = new Vector3(3.2f, 1.5f, 2.6f);   // reaches back past the monkeys
 
         var camera = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
         camera.gameObject.AddComponent<HDAdditionalCameraData>().antialiasing =
             HDAdditionalCameraData.AntialiasingMode.TemporalAntialiasing;
-        camera.transform.SetPositionAndRotation(new Vector3(0, .85f, -4.6f), Quaternion.Euler(5, 0, 0));
+        camera.transform.SetPositionAndRotation(new Vector3(0, .55f, -2.3f), Quaternion.Euler(6, 0, 0));
         camera.gameObject.AddComponent<AudioListener>();
         var orbit = camera.gameObject.AddComponent<OrbitCamera>();
-        orbit.target = new Vector3(0, .45f, 0);
-        orbit.distance = 4.6f;
+        orbit.target = new Vector3(0, .3f, 0);
+        orbit.distance = 2.3f;
+        orbit.autoRotateSpeed = 6;   // slow turn so the reflections move
+
+        // A glossy floor to stand on, so the monkeys and the sky reflect in it.
+        var floor = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        floor.name = "Floor";
+        floor.transform.localScale = new Vector3(3.4f, .01f, 3.4f);
+        floor.transform.position = new Vector3(0, -.01f, 0);
+        Object.DestroyImmediate(floor.GetComponent<Collider>());
+        floor.GetComponent<MeshRenderer>().sharedMaterial = Metal("IBL_Floor_HDRP", new Color(.35f, .35f, .37f), .8f, 0);
 
         AssetDatabase.SaveAssets();
         EditorSceneManager.SaveScene(scene, ScenePath);
@@ -87,13 +101,13 @@ internal static class HdriIblBuilder
         holder.AddComponent<MeshRenderer>().sharedMaterial = material;
     }
 
-    private static Material Metal(string name, Color colour, float smoothness)
+    private static Material Metal(string name, Color colour, float smoothness, float metallic = 1)
     {
         string path = "Assets/RTCG/Materials/" + name + ".mat";
         AssetDatabase.DeleteAsset(path);
         var material = new Material(Shader.Find("HDRP/Lit")) { name = name };
         material.SetColor("_BaseColor", colour);
-        material.SetFloat("_Metallic", 1);
+        material.SetFloat("_Metallic", metallic);
         material.SetFloat("_Smoothness", smoothness);
         HDMaterial.ValidateMaterial(material);
         AssetDatabase.CreateAsset(material, path);

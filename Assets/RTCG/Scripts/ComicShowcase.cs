@@ -24,6 +24,7 @@ namespace RTCG
 
         private Material[] materials;
         private bool anchored = true, spinning = true, labels = true, capturing;
+        public static bool HideHelp;   // set by the showcase recorder
         private string toast;
         private float toastTime = -10;
 
@@ -118,7 +119,7 @@ namespace RTCG
                     GUI.Label(new Rect(p.x - 120, p.y + 8, 240, 24), $"<color=#2a1d33>{captions[i]}</color>", style);
                 }
                 var help = new GUIStyle(style) { fontSize = 12, fontStyle = FontStyle.Normal, alignment = TextAnchor.UpperLeft };
-                GUI.Label(new Rect(14, 10, 520, 22),
+                if (!HideHelp) GUI.Label(new Rect(14, 10, 520, 22),
                     "<color=#2a1d33><b>1</b> overview  <b>2-4</b> close-ups  <b>A</b> anchor dots  <b>T</b> turntables  <b>H</b> labels  <b>P</b> save image  <b>RMB</b> orbit</color>", help);
             }
 

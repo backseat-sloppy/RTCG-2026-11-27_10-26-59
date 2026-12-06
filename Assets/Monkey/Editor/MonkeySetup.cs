@@ -26,7 +26,7 @@ public static class MonkeySetup
         {
             if (AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath) == null) return;
             if (AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath) == null) BuildPrefab();
-            if (AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath) == null) BuildScene();
+            // The test scene is no longer made automatically: use Tools > Monkey > Create Monkey Scene.
         };
     }
 
